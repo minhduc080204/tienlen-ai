@@ -82,11 +82,12 @@ def train():
             opponent_counts = [len(hand) for pid, hand in enumerate(state.hands) if pid != current_pid]
             state_vec = encode_state(
                 hand=state.hands[current_pid],
-                discard_pile=[],
+                discard_pile=state.discard_pile,
                 opponent_counts=opponent_counts,
                 current_trick=state.current_trick,
                 player_id=current_pid,
-                num_players=config.NUM_PLAYERS
+                num_players=config.NUM_PLAYERS,
+                passed_players=state.passed_players
             )
 
             state_tensor = torch.from_numpy(state_vec).float().to(device).unsqueeze(0)
@@ -147,8 +148,9 @@ def train():
                 all_advantages.append(adv)
                 all_masks.extend(player_buffers[i].action_masks)
 
+        losses = {}
         if all_states:
-            shared_agent.update(
+            losses = shared_agent.update(
                 states=all_states,
                 actions=all_actions,
                 old_logprobs=all_logprobs,
@@ -162,7 +164,17 @@ def train():
         if episode % 10 == 0:
             summary = tracker.get_summary(last_n=10)
             print(f"🔹 Shared Ep {episode} | Winner: P{state.winner} | WR: {summary['win_rate']:.2f} | Rew: {summary['avg_reward']:.1f} | Entropy: {summary['avg_entropy']:.3f}")
-            tracker.save_to_csv(episode, summary['win_rate'], summary['avg_reward'], summary['avg_turns'], summary['avg_entropy'], summary['move_stats'])
+            tracker.save_to_csv(
+                episode=episode,
+                phase="shared",
+                win_rate=summary['win_rate'],
+                best_win_rate=0.0,  # this script does not track a best model
+                avg_reward=summary['avg_reward'],
+                avg_turns=summary['avg_turns'],
+                avg_entropy=summary['avg_entropy'],
+                losses=losses,
+                move_stats=summary['move_stats'],
+            )
 
         if episode % args.save_every == 0:
             save_path = os.path.join(checkpoint_dir, f"ppo_shared_ep{episode}.pt")

@@ -72,7 +72,6 @@ def train():
     )
     
     # 2. Tracking win rate
-    win_history = deque(maxlen=config.WINDOW_SIZE)
     best_win_rate = 0.0
     
     env = TienLenEnv(num_players=config.NUM_PLAYERS)
@@ -90,6 +89,14 @@ def train():
             phase = 2 # Self-Play: vs Frozen Version
         else:
             phase = 3 # Shared Model: 4-way PPO update
+
+        # Entropy Decay: Giảm dần từ ENTROPY_COEF (0.05) xuống 0.01
+        decay_steps = config.SELF_PLAY_EPISODES
+        if episode <= decay_steps:
+            main_agent.entropy_coef = config.ENTROPY_COEF - (config.ENTROPY_COEF - 0.01) * (episode / decay_steps)
+        else:
+            main_agent.entropy_coef = 0.01
+
 
         # Thiết lập danh sách người chơi cho episode này
         episode_agents = [None] * config.NUM_PLAYERS
@@ -177,7 +184,6 @@ def train():
 
         # --- END OF EPISODE ---
         winner = state.winner
-        win_history.append(1 if winner == 0 else 0)
         
         # Record episode metrics
         tracker.record_episode(episode, winner, ep_reward_0, turn_count)
@@ -209,7 +215,7 @@ def train():
 
         # --- LOGGING ---
         if episode % 20 == 0:
-            summary = tracker.get_summary(last_n=20)
+            summary = tracker.get_summary(last_n=config.WINDOW_SIZE)
             avg_win_rate = summary["win_rate"]
             
             print(f"Ep {episode} [{phase}] | WR: {avg_win_rate:.2f} | Best WR: {best_win_rate:.2f} | Rew: {summary['avg_reward']:.1f}")
@@ -228,7 +234,7 @@ def train():
             )
 
             main_agent.save(latest_path)
-            if avg_win_rate > best_win_rate and episode > config.WINDOW_SIZE:
+            if phase > 1 and avg_win_rate > best_win_rate and episode > config.WINDOW_SIZE:
                 best_win_rate = avg_win_rate
                 if best_win_rate >= config.WIN_RATE_THRESHOLD:
                     main_agent.save(best_path)
