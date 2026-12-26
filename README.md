@@ -1,120 +1,91 @@
-# Tien Len AI (PPO)
+# Tiến Lên AI: Reinforcement learning bot (PPO)
 
-An end-to-end reinforcement learning project for **Tien Len Mien Nam (Vietnamese Southern Poker)** using **Proximal Policy Optimization (PPO)**.
+An end-to-end reinforcement learning project for **Tiến Lên**, the Vietnamese shedding card game, using Southern-style rules. It covers a custom game environment, **Proximal Policy Optimization** implemented in PyTorch, self-play training, model evaluation and a FastAPI inference service.
 
-This repository includes:
+It powers the *Hard* bot of [Tiến Lên Miền Núi](https://tienlenmiennui.vercel.app).  
+**Related repositories:** [Backend](https://github.com/minhduc080204/tienlen-be) · [Frontend](https://github.com/minhduc080204/tienlen-fe)
 
-1. A full game environment and rule engine
-2. Multi-phase PPO training pipeline
-3. FastAPI inference service for real-time action prediction
+## Why this is an interesting problem
+
+Tiến Lên is a game of **imperfect information** for up to four players. The agent cannot see other hands, has to account for what has already been played, and must decide when to spend strong cards and when to keep them.
 
 ## Highlights
 
-- **235-dim state encoder** with hand, current trick, opponent signals, and discard memory
-- **Action masking** so the model only chooses legal moves
-- **Multi-phase training**: warm-up vs RuleBot, self-play, and shared-policy learning
-- **Checkpointing** and training metrics logging
+- **Custom environment** with combinations, cutting rules, starting rules and instant-win hands
+- **235-dimension state** covering the hand, the current trick, opponents and discarded cards
+- **Action masking**, so the policy only chooses legal moves
+- **Compact action space**: the policy picks a move type and length, then a resolver picks the concrete cards
+- **Actor-critic network** with a shared residual trunk
+- **Reward shaping** for blocking opponents who are close to finishing, cutting 2s and not wasting bombs
+- **Self-play training** with entropy decay, GAE and checkpointing; training runs reached 87,000 episodes
+- **Head-to-head evaluation** between checkpoints in 1v1 or 2v2 mode
+- **Inference API** returning the chosen cards, value estimate, confidence and top alternative actions
+- **pytest suite** for the environment, encoders, rules and agent
 
-## State Representation (235 dims)
+## State representation
 
 | Component | Dims | Description |
 |---|---:|---|
-| Hand | 65 | 52-bit card presence + 13 hand statistics |
-| Current Trick | 70 | 52-bit trick presence + 18 trick features |
-| Opponent Info | 30 | Opponent card counts, danger score, passed flags |
-| Discard Pile | 70 | 52-bit seen cards + 18 aggregate features |
+| Hand | 65 | 52-bit card presence and 13 hand statistics |
+| Current trick | 70 | 52-bit trick presence and 18 trick features |
+| Opponents | 30 | Card counts, danger score, passed flags |
+| Discard pile | 70 | 52-bit seen cards and 18 aggregate features |
 | **Total** | **235** | |
 
-## Project Structure
+## Model
 
 ```text
-tienlen-ai/
-├── action/       # Action space and legal action mask
-├── bots/         # Rule-based opponents for warm-up phase
-├── core/         # Cards, deck, rules, action resolution
-├── env/          # TienLen environment and rewards
-├── inference/    # FastAPI model-serving API
-├── rl/           # PPO model, agent, and rollout buffer
-├── state/        # State encoding (235 dims)
-├── train/        # Training loops and config
-├── checkpoints/  # Saved model weights
-└── logs/         # Training metrics/logs
-```
-
-## Installation
-
-```bash
-python -m venv venv
-```
-
-Activate the environment:
-
-- **Windows (PowerShell)**
-  ```powershell
-  .\venv\Scripts\Activate.ps1
-  ```
-- **Linux/macOS**
-  ```bash
-  source venv/bin/activate
-  ```
-
-Install dependencies:
-
-```bash
-pip install -r requirements.txt
+state (235)
+  → Linear 512 + LayerNorm + ReLU + Dropout
+  → Residual block × 2
+  → Linear 256 + LayerNorm + ReLU
+      ├── policy head → action logits (legal moves only)
+      └── value head  → state value
 ```
 
 ## Training
 
-### Quick local run (CPU)
+| Phase | Episodes (default config) | Opponents | Experience collected from |
+|---|---|---|---|
+| Warm-up | disabled (`WARMUP_EPISODES = 0`) | Rule-based bots | Seat 0 |
+| Self-play | up to 25,000 | Current policy | Seat 0 |
+| Shared model | after 25,000 | Current policy | All four seats |
+
+Settings are in `train/config.py`.
+
+## Getting started
 
 ```bash
-python -m train.train_loop --episodes 500 --device cpu
+python -m venv venv
+# Windows:      .\venv\Scripts\Activate.ps1
+# Linux/macOS:  source venv/bin/activate
+pip install -r requirements.txt
 ```
 
-### Longer run (GPU)
+### Train
 
 ```bash
-python -m train.train_loop --episodes 100000 --device cuda
-```
-
-### Initialize from an existing checkpoint
-
-```bash
+python -m train.train_loop --episodes 500 --device cpu          # quick check
+python -m train.train_loop --episodes 100000 --device cuda      # full run
 python -m train.train_loop --episodes 3000 --init-model-path checkpoints/latest.pt
 ```
 
-### Alternative shared-model training entrypoint
+Metrics are written to `logs/`. See [the metrics guide](docs/model_evaluation_report.md) (in Vietnamese).
+
+### Evaluate
 
 ```bash
-python -m train.train_loop_share_model --episodes 5000 --device auto
+python -m train.evaluate --models checkpoints/model_a.pt checkpoints/model_b.pt --episodes 300 --mode 2vs2
 ```
 
-### Evaluation
-
-```bash
-python train/evaluate.py --models checkpoints/best_agent.pt --episodes 1000
-```
-
-```bash
-!python -m train.evaluate --models /kaggle/input/<ten-dataset-cua-ban>/latest1.pt /kaggle/input/<ten-dataset-cua-ban>/best_model1.pt --episodes 300
-```
-
-## Run Inference API
-
-Start the FastAPI server:
+### Serve
 
 ```bash
 uvicorn inference.ai_service:app --host 0.0.0.0 --port 8000
-```
-
-Health check:
-
-```bash
 curl http://127.0.0.1:8000/health
 ```
 
-Sample prediction request:
+Model weights are not included in the repository. The service loads `checkpoints/latest.pt`; without that file it starts with an untrained network.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/predict \
@@ -132,10 +103,24 @@ curl -X POST http://127.0.0.1:8000/predict \
   }'
 ```
 
-> Card input format uses **rank 3-15** (where 2 is 15) and **suit 1-4**.
+Cards use rank 3 to 15 (15 is the 2) and suit 1 to 4 (♠, ♣, ♦, ♥).
 
-## Tests
+### Test
 
 ```bash
 pytest
+```
+
+## Project structure
+
+```text
+action/     # Action space, legal action mask
+bots/       # Rule-based opponents
+core/       # Cards, deck, rules, move resolution
+env/        # Game environment and rewards
+state/      # State encoders
+rl/         # Actor-critic model, PPO agent, buffers
+train/      # Training loops, evaluation, config
+inference/  # FastAPI service
+tests/      # pytest suite
 ```
