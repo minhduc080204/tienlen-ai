@@ -20,7 +20,6 @@ Tiến Lên is a game of **imperfect information** for up to four players. The a
 - **Self-play training** with entropy decay, GAE and checkpointing; training runs reached 87,000 episodes
 - **Head-to-head evaluation** between checkpoints in 1v1 or 2v2 mode
 - **Inference API** returning the chosen cards, value estimate, confidence and top alternative actions
-- **pytest suite** for the environment, encoders, rules and agent
 
 ## State representation
 
@@ -68,6 +67,7 @@ pip install -r requirements.txt
 python -m train.train_loop --episodes 500 --device cpu          # quick check
 python -m train.train_loop --episodes 100000 --device cuda      # full run
 python -m train.train_loop --episodes 3000 --init-model-path checkpoints/latest.pt
+python -m train.train_loop_share_model --episodes 5000 --device auto   # all seats share one model
 ```
 
 Metrics are written to `logs/`. See [the metrics guide](docs/model_evaluation_report.md) (in Vietnamese).
@@ -85,7 +85,7 @@ uvicorn inference.ai_service:app --host 0.0.0.0 --port 8000
 curl http://127.0.0.1:8000/health
 ```
 
-Model weights are not included in the repository. The service loads `checkpoints/latest.pt`; without that file it starts with an untrained network.
+Model weights are not included in the repository. The service loads `checkpoints/latest.pt`; if that file is missing or was trained with a different network architecture, it logs a warning and starts with an untrained network.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/predict \
@@ -111,6 +111,8 @@ Cards use rank 3 to 15 (15 is the 2) and suit 1 to 4 (♠, ♣, ♦, ♥).
 pytest
 ```
 
+Part of the suite still targets an older `Card` format and needs updating.
+
 ## Project structure
 
 ```text
@@ -122,5 +124,5 @@ state/      # State encoders
 rl/         # Actor-critic model, PPO agent, buffers
 train/      # Training loops, evaluation, config
 inference/  # FastAPI service
-tests/      # pytest suite
+tests/      # Tests
 ```

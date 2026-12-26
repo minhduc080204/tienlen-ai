@@ -38,3 +38,9 @@ VALUE_COEF = 0.5           # Trọng số của Value Loss
 
 LOG_TURN = False           # Tắt log chi tiết trên Kaggle để tránh lag
 LOG_TURN_EPISODE = 1000
+
+# ======================
+# SHARED MODEL TRAINING (train_loop_share_model.py)
+# ======================
+MAX_EPISODES = 5000
+SAVE_EVERY = 500
